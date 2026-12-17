@@ -12,9 +12,12 @@ Never put the three-way plug across the strip or join the positive rails.
 Disconnect the linkage before the first pulse. Keep a power cutoff within reach.
 
 **Ground with the HAT installed:** look at the display side with the long
-GPIO strip at the top and speaker sockets at the bottom. In the 2×3 block
-beside the fan (JP4/JP5), the bottom pair is GND, middle is 3.3 V and top
-is 5 V. With all power disconnected, verify near-zero resistance from the
+GPIO strip at the top and speaker sockets at the bottom. Find the six holes
+immediately left of the screen, below the Audio switch and above Left Mic
+([Adafruit photo](https://cdn-learn.adafruit.com/assets/assets/000/096/494/medium800/adafruit_products_Braincraft_HAT_pinouts.jpg?1603823660)).
+In this 2×3 block (JP4/JP5), the two holes nearest Left Mic are **GND**.
+The middle pair is 3.3 V and the top pair is 5 V. Do not use either for ground.
+With all power disconnected, verify near-zero resistance from the
 chosen bottom pad to Pi physical pin 6 (underside solder joint). Remove the
 HAT before soldering a single header pin. Use a jumper from that pin to the
 servo supply negative as the signal reference. Run servo brown directly
