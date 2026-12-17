@@ -1,0 +1,143 @@
+"""Standalone Pi 4 beak probe and WAV player. No hardware unless --live."""
+import argparse
+import re
+import signal
+import subprocess
+import sys
+import time
+from contextlib import contextmanager, nullcontext
+from importlib import import_module
+from pathlib import Path
+
+
+def find_chip():
+    chips = [p for p in Path('/sys/class/pwm').glob('pwmchip*')
+             if (p / 'device').resolve().name == 'fe20c000.pwm']
+    if len(chips) != 1:
+        raise RuntimeError('Pi 4 PWM controller not found; see software/README.md')
+    mode = subprocess.check_output(['pinctrl', 'get', '12'], text=True)
+    if not re.search(r'^\s*12:\s+a0\b.*PWM0', mode):
+        raise RuntimeError(f'Expected GPIO12 ALT0 PWM0, got {mode.strip()}')
+    return chips[0]
+
+
+@contextmanager
+def pwm():
+    """Claim PWM0 exclusively. Never take over a previously exported channel."""
+    chip = find_chip()
+    channel = chip / 'pwm0'
+    enable = channel / 'enable'
+    duty = channel / 'duty_cycle'
+    (chip / 'export').write_text('0')
+    started = False
+    try:
+        # Allow time for udev to set the PWM group permissions.
+        for attempt in range(51):
+            try:
+                if enable.read_text().strip() != '0':
+                    raise RuntimeError('PWM0 is active; refusing to change it')
+                # A newly exported channel can have a zero (invalid) period.
+                (channel / 'period').write_text('20000000')  # 50 Hz, ns
+                break
+            except (PermissionError, FileNotFoundError):
+                if attempt == 50:
+                    raise
+                time.sleep(0.02)
+        duty.write_text('0')
+        (channel / 'polarity').write_text('normal')
+
+        def send(us):
+            nonlocal started
+            if not 1300 <= us <= 1700:
+                raise ValueError('Pulse outside bench limits')
+            duty.write_text(str(round(us * 1000)))
+            if not started:
+                started = True
+                enable.write_text('1')
+
+        yield send
+    finally:
+        try:
+            if started:
+                enable.write_text('0')
+        finally:
+            (chip / 'unexport').write_text('0')
+
+
+def probe(send, step):
+    for us in (1500, 1500 + step, 1500):
+        send(us)
+        time.sleep(0.35)
+
+
+def speak(send, wav, closed, opened, live):
+    # Load the repository's existing envelope and mood logic without extracting it.
+    archive = Path(__file__).resolve().parents[1] / 'parrot-head.zip'
+    if not archive.is_file():
+        raise FileNotFoundError(archive)
+    sys.path.insert(0, str(archive / 'parrot-head'))
+    try:
+        Head = import_module('motion').Head
+        Parrot = import_module('parrot').Parrot
+    finally:
+        sys.path.pop(0)
+
+    # Only replace the beak's output. Never construct ServoKit or drive the neck.
+    head = Head(sim=True)
+    try:
+        cfg = head.beak.cfg
+        span = cfg['direction'] * cfg['limits'][1]
+
+        class BeakOutput:
+            def set_angle(self, raw):
+                if raw is not None:
+                    fraction = (raw - cfg['center']) / span
+                    if not 0 <= fraction <= 1:
+                        raise ValueError('Invalid beak position')
+                    send(round(closed + (opened - closed) * fraction))
+
+            angle = property(fset=set_angle)
+
+        head.beak.servo = BeakOutput()
+        Parrot(head, sim=not live).say(str(wav.resolve()))
+    finally:
+        head.shutdown()
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--live', action='store_true', help='enable physical PWM and WAV playback')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--step', type=int, default=0, help='unlinked probe offset in µs (±50)')
+    action.add_argument('--wav', type=Path, help='animate one short PCM WAV')
+    parser.add_argument('--endpoints', nargs=2, type=int, metavar=('CLOSED_US', 'OPEN_US'))
+    args = parser.parse_args(argv)
+    if abs(args.step) > 50:
+        parser.error('Probe offset must be within ±50 µs')
+    if args.wav:
+        if (not args.endpoints or len(set(args.endpoints)) != 2 or
+                not all(1300 <= us <= 1700 for us in args.endpoints)):
+            parser.error('Supply distinct calibrated --endpoints within 1300–1700 µs')
+        if not args.wav.is_file():
+            parser.error('Missing WAV file')
+    elif args.endpoints:
+        parser.error('--endpoints requires --wav')
+
+    def preview(us):
+        print(f'Preview BCM12: {us} µs')
+
+    with pwm() if args.live else nullcontext(preview) as send:
+        if args.wav:
+            speak(send, args.wav, *args.endpoints, live=args.live)
+        else:
+            probe(send, args.step)
+
+
+if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
+        sys.exit(str(error))
