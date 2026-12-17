@@ -98,8 +98,10 @@ def bench():
         try:
             yield send
         finally:
-            lgpio.tx_servo(handle, 12, 0)
-            lgpio.gpio_write(handle, 12, 0)
+            # Some lgpio versions reject zero-width servo commands. Free the
+            # finite pulse train and explicitly restore the idle input mode.
+            lgpio.gpio_free(handle, 12)
+            lgpio.gpio_claim_input(handle, 12, lgpio.SET_PULL_DOWN)
     finally:
         lgpio.gpiochip_close(handle)
 

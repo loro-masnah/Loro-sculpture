@@ -19,10 +19,22 @@ class BeakTests(unittest.TestCase):
             beak.main(['--live', '--bench', '--step', '25'])
             gpio.gpio_claim_output.assert_called_once_with(7, 12, 0)
             self.assertEqual(gpio.tx_servo.call_args_list,
-                             [call(7, 12, us, 50, 0, 16) for us in (1500, 1525, 1500)]
-                             + [call(7, 12, 0)])
-            gpio.gpio_write.assert_called_once_with(7, 12, 0)
+                             [call(7, 12, us, 50, 0, 16) for us in (1500, 1525, 1500)])
+            gpio.gpio_free.assert_called_once_with(7, 12)
+            gpio.gpio_claim_input.assert_called_once_with(7, 12, gpio.SET_PULL_DOWN)
             gpio.gpiochip_close.assert_called_once_with(7)
+
+    def test_bench_interrupt_restores_input_without_extra_pulses(self):
+        gpio = Mock()
+        gpio.gpiochip_open.return_value = 7
+        with patch.dict('sys.modules', lgpio=gpio), patch.object(beak, 'check_bench'):
+            with self.assertRaises(KeyboardInterrupt), beak.bench() as send:
+                send(1500)
+                raise KeyboardInterrupt
+        gpio.tx_servo.assert_called_once_with(7, 12, 1500, 50, 0, 16)
+        gpio.assert_has_calls([call.gpio_free(7, 12),
+                               call.gpio_claim_input(7, 12, gpio.SET_PULL_DOWN),
+                               call.gpiochip_close(7)])
 
     def test_bench_rejects_busy_line_and_audio(self):
         gpio = Mock()
