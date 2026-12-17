@@ -2,12 +2,47 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 from software import beak_gpio12 as beak
 
 
 class BeakTests(unittest.TestCase):
+    def test_bench_finite_pulses_and_release(self):
+        gpio = Mock()
+        gpio.gpiochip_open.return_value = 7
+        gpio.gpio_get_chip_info.return_value = [0, 58, 'gpiochip0', 'pinctrl-bcm2711']
+        gpio.gpio_get_line_info.return_value = [0, 12, 65536, 'GPIO12', '']
+        with patch.dict('sys.modules', lgpio=gpio), patch('subprocess.check_output') as mode, \
+                patch.object(beak.time, 'sleep'):
+            mode.return_value = '12: ip pd | lo // GPIO12 = input'
+            beak.main(['--live', '--bench', '--step', '25'])
+            gpio.gpio_claim_output.assert_called_once_with(7, 12, 0)
+            self.assertEqual(gpio.tx_servo.call_args_list,
+                             [call(7, 12, us, 50, 0, 16) for us in (1500, 1525, 1500)]
+                             + [call(7, 12, 0)])
+            gpio.gpio_write.assert_called_once_with(7, 12, 0)
+            gpio.gpiochip_close.assert_called_once_with(7)
+
+    def test_bench_rejects_busy_line_and_audio(self):
+        gpio = Mock()
+        gpio.gpio_get_chip_info.return_value = [0, 58, 'gpiochip0', 'pinctrl-bcm2711']
+        gpio.gpio_get_line_info.return_value = [0, 12, 65537, 'GPIO12', 'other']
+        with patch.dict('sys.modules', lgpio=gpio), patch('subprocess.check_output') as mode:
+            mode.return_value = '12: ip pd | lo // GPIO12 = input'
+            with self.assertRaises(RuntimeError):
+                beak.main(['--live', '--bench'])
+            gpio.gpiochip_close.assert_called_once()
+            gpio.gpio_get_line_info.return_value = [0, 12, 65536, 'GPIO12', '']
+            mode.side_effect = ['12: ip pd | lo // GPIO12 = input',
+                                '12: ip pd | hi // GPIO12 = input']
+            with self.assertRaisesRegex(RuntimeError, 'not consistently idle'):
+                beak.main(['--live', '--bench'])
+            with self.assertRaises(SystemExit), patch('sys.stderr'):
+                beak.main(['--live', '--bench', '--wav', __file__, '--endpoints', '1500', '1550'])
+            gpio.gpio_claim_output.assert_not_called()
+            gpio.tx_servo.assert_not_called()
+
     def test_refuse_wrong_pin_mux(self):
         with tempfile.TemporaryDirectory() as tmp:
             chip = Path(tmp) / 'pwmchip0'

@@ -20,7 +20,15 @@ HAT before soldering a single header pin. Use a jumper from that pin to the
 servo supply negative as the signal reference. Run servo brown directly
 to supply negative, not through the HAT. Neither speaker lead is ground.
 
-Live mode requires Pi 4 hardware PWM0, `pinctrl` and write access to the Linux
+**First unloaded test without a reboot:** with Raspberry Pi OS `python3-lgpio`,
+`pinctrl` and GPIO group access, preview `python3 software/beak_gpio12.py --bench`.
+After disconnecting the linkage, add `--live` to center, then `--live --step 25`
+for a small nudge and return. The first move to center could be large. The test
+requires an idle low GPIO12 input, uses finite bursts and releases the line.
+Software timing can jitter: don't loop this test or use it for normal operation.
+
+**Hardware PWM and playback:** live mode without `--bench` requires Pi 4
+hardware PWM0, `pinctrl` and write access to the Linux
 PWM sysfs interface. Check for competing PWM users first. On Raspberry Pi OS,
 use `dtoverlay=pwm,pin=12,func=4` in the active boot config, not the default
 GPIO18 (BrainCraft I²S). Disable conflicting Pi analogue audio (`dtparam=audio=off`),

@@ -64,6 +64,46 @@ def pwm():
             (chip / 'unexport').write_text('0')
 
 
+def check_bench(gpio, handle):
+    """Read-only check before claiming a line on a Pi 4 without PWM overlays."""
+    chip = gpio.gpio_get_chip_info(handle)
+    line = gpio.gpio_get_line_info(handle, 12)
+    if chip[3] != 'pinctrl-bcm2711' or line[3] != 'GPIO12' or line[4]:
+        raise RuntimeError('Expected an unclaimed GPIO12 on Pi 4')
+    # A single low sample can miss another signal or an unstable connection.
+    for _ in range(40):
+        mode = subprocess.check_output(['pinctrl', 'get', '12'], text=True)
+        if not re.search(r'^\s*12:\s+ip\b.*\blo\b.*GPIO12 = input', mode):
+            raise RuntimeError(f'GPIO12 not consistently idle low: {mode.strip()}')
+        time.sleep(0.025)
+
+
+@contextmanager
+def bench():
+    """Short, unloaded check only; software timing is unsuitable for playback."""
+    try:
+        lgpio = import_module('lgpio')
+    except ImportError as error:
+        raise RuntimeError('Pi bench test requires python3-lgpio') from error
+    handle = lgpio.gpiochip_open(0)
+    try:
+        check_bench(lgpio, handle)
+        lgpio.gpio_claim_output(handle, 12, 0)
+
+        def send(us):
+            if not 1450 <= us <= 1550:
+                raise ValueError('Pulse outside unloaded probe limits')
+            lgpio.tx_servo(handle, 12, us, 50, 0, 16)
+
+        try:
+            yield send
+        finally:
+            lgpio.tx_servo(handle, 12, 0)
+            lgpio.gpio_write(handle, 12, 0)
+    finally:
+        lgpio.gpiochip_close(handle)
+
+
 def probe(send, step):
     for us in (1500, 1500 + step, 1500):
         send(us)
@@ -107,6 +147,7 @@ def speak(send, wav, closed, opened, live):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--live', action='store_true', help='enable physical PWM and WAV playback')
+    parser.add_argument('--bench', action='store_true', help='use lgpio for an unloaded probe only')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--step', type=int, default=0, help='unlinked probe offset in µs (±50)')
     action.add_argument('--wav', type=Path, help='animate one short PCM WAV')
@@ -115,6 +156,8 @@ def main(argv=None):
     if abs(args.step) > 50:
         parser.error('Probe offset must be within ±50 µs')
     if args.wav:
+        if args.bench:
+            parser.error('--bench is for short unloaded probes only')
         if (not args.endpoints or len(set(args.endpoints)) != 2 or
                 not all(1300 <= us <= 1700 for us in args.endpoints)):
             parser.error('Supply distinct calibrated --endpoints within 1300–1700 µs')
@@ -126,7 +169,8 @@ def main(argv=None):
     def preview(us):
         print(f'Preview BCM12: {us} µs')
 
-    with pwm() if args.live else nullcontext(preview) as send:
+    output = bench if args.bench else pwm
+    with output() if args.live else nullcontext(preview) as send:
         if args.wav:
             speak(send, args.wav, *args.endpoints, live=args.live)
         else:
