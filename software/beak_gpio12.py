@@ -10,6 +10,11 @@ from importlib import import_module
 from pathlib import Path
 
 
+# Installed MG90S linkage: shorter pulses open the beak.
+CLOSED_US = 1400
+OPEN_US = 1100
+
+
 def find_chip():
     chips = [p for p in Path('/sys/class/pwm').glob('pwmchip*')
              if (p / 'device').resolve().name == 'fe20c000.pwm']
@@ -48,8 +53,8 @@ def pwm():
 
         def send(us):
             nonlocal started
-            if not 1300 <= us <= 1700:
-                raise ValueError('Pulse outside bench limits')
+            if not OPEN_US <= us <= CLOSED_US:
+                raise ValueError('Pulse outside calibrated beak travel')
             duty.write_text(str(round(us * 1000)))
             if not started:
                 started = True
@@ -91,7 +96,7 @@ def bench():
         lgpio.gpio_claim_output(handle, 12, 0)
 
         def send(us):
-            if not 1450 <= us <= 1550:
+            if not max(OPEN_US, CLOSED_US - 50) <= us <= CLOSED_US:
                 raise ValueError('Pulse outside unloaded probe limits')
             lgpio.tx_servo(handle, 12, us, 50, 0, 16)
 
@@ -107,7 +112,7 @@ def bench():
 
 
 def probe(send, step):
-    for us in (1500, 1500 + step, 1500):
+    for us in (CLOSED_US, CLOSED_US + step, CLOSED_US):
         send(us)
         time.sleep(0.35)
 
@@ -151,18 +156,17 @@ def main(argv=None):
     parser.add_argument('--live', action='store_true', help='enable physical PWM and WAV playback')
     parser.add_argument('--bench', action='store_true', help='use lgpio for an unloaded probe only')
     action = parser.add_mutually_exclusive_group()
-    action.add_argument('--step', type=int, default=0, help='unlinked probe offset in µs (±50)')
+    action.add_argument('--step', type=int, default=0, help='unlinked probe offset in µs (-50 to 0)')
     action.add_argument('--wav', type=Path, help='animate one short PCM WAV')
     parser.add_argument('--endpoints', nargs=2, type=int, metavar=('CLOSED_US', 'OPEN_US'))
     args = parser.parse_args(argv)
-    if abs(args.step) > 50:
-        parser.error('Probe offset must be within ±50 µs')
+    if not -50 <= args.step <= 0:
+        parser.error('Probe offset must be within -50 to 0 µs')
     if args.wav:
         if args.bench:
             parser.error('--bench is for short unloaded probes only')
-        if (not args.endpoints or len(set(args.endpoints)) != 2 or
-                not all(1300 <= us <= 1700 for us in args.endpoints)):
-            parser.error('Supply distinct calibrated --endpoints within 1300–1700 µs')
+        if args.endpoints is not None and args.endpoints != [CLOSED_US, OPEN_US]:
+            parser.error(f'Locked calibration: --endpoints {CLOSED_US} {OPEN_US}')
         if not args.wav.is_file():
             parser.error('Missing WAV file')
     elif args.endpoints:
@@ -174,7 +178,7 @@ def main(argv=None):
     output = bench if args.bench else pwm
     with output() if args.live else nullcontext(preview) as send:
         if args.wav:
-            speak(send, args.wav, *args.endpoints, live=args.live)
+            speak(send, args.wav, CLOSED_US, OPEN_US, live=args.live)
         else:
             probe(send, args.step)
 

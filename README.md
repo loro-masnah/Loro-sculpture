@@ -4,6 +4,8 @@
 
 A parrot-sized artwork about how humans absorb beliefs and repeat them as if they were their own. The **planned** installation uses a hidden camera to observe everyday objects, retrieve ideas from a curated knowledge archive, and speak a short interpretation. The current Pi prototype handles camera recognition and narrowly gated speech; knowledge retrieval and open-ended interpretation have not been built.
 
+**Beak test branch:** [Replay “never midcurve” on the Pi 4 + BrainCraft](software/README.md#never-midcurve). The demo drives the beak only; it does not install or replace the voice app.
+
 ## Project scope
 - Prototype **one physical parrot** first, designed to scale to five distinct sculptures and personalities.
 - Build **The Philosopher**, influenced by Alan Watts, Zen, Taoist themes, attention and impermanence.
@@ -16,7 +18,7 @@ A parrot-sized artwork about how humans absorb beliefs and repeat them as if the
 - Adafruit BrainCraft HAT #4374
 - Raspberry Pi Camera Module 3
 - USB microphone and two speakers wired to the BrainCraft HAT
-- MG90S-compatible servos for a proposed head/beak mechanism (**not yet wired or tested**)
+- MG90S beak servo tested on GPIO12; neck servos not tested here
 
 See [hardware/BOM.md](hardware/BOM.md) for the purchase checklist.
 
@@ -34,13 +36,13 @@ See [hardware/BOM.md](hardware/BOM.md) for the purchase checklist.
 
 ## Technical status
 
-**This public repository currently contains documentation and mechanical files, not the live Pi software.** In a separate working copy on the Raspberry Pi, we have demonstrated:
+**This public repository includes the standalone beak test, not the live camera/voice app.** In a separate working copy on the Raspberry Pi, we have demonstrated:
 
 - Camera Module 3 preview on the BrainCraft display, with a mirrored HDMI view, CPU-based object recognition, and a secondary, explicitly **tentative** object caption. Local, consent-based face examples are kept private; unknown or multiple faces are not named.
 - Narrowly approved, recognition-triggered phrases. Speech is rendered by a Mac-side voice service and played through the Pi's BrainCraft speaker terminals when the WM8960 sound card is available. The artist has heard test playback from the Pi.
 - USB-microphone speech repetition and manually armed, time-limited “Loro” wake trials. A confirmed Spanish trial repeated only the words after “Loro”; an English trial produced an audible Pi reply, but its exact transcription was not confirmed against the original sentence. The microphone is **not** an unattended or always-on listener.
 
-**Still open:** the WM8960 audio overlay was loaded dynamically and can disappear after a reboot; servo wiring/movement, persistent audio setup, robust wake-word accuracy, open-ended scene interpretation, curated knowledge retrieval, and unattended recovery are not verified or complete. The live Pi code, local voice recordings, face examples, model files, and credentials have **not** been copied into this public repository. Review and separate publishable code before adding any software here.
+**Still open:** the WM8960 audio overlay was loaded dynamically and can disappear after a reboot; neck servo wiring/movement, persistent audio setup, robust wake-word accuracy, open-ended scene interpretation, curated knowledge retrieval, and unattended recovery are not verified or complete. The live Pi code, local voice recordings, face examples, model files, and credentials have **not** been copied into this public repository. Review and separate publishable code before adding any software here.
 
 ## Privacy and licensing
 Do not upload API keys, Wi-Fi credentials, visitor images, unlicensed books/transcripts, or private artistic research to this public repository. Keep restricted source materials in private storage and maintain backups.
